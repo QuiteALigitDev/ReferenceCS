@@ -121,11 +121,6 @@ namespace ReferenceCS
         protected override void OnUpdateFrame(FrameEventArgs e)
         {
             base.OnUpdateFrame(e);
-
-            if (KeyboardState.IsKeyDown(Keys.Escape))
-            {
-                Close();
-            }
         }
 
         // This function runs once when the winodw opens.
@@ -218,7 +213,7 @@ namespace ReferenceCS
                 cfg.Destroy();
             }
 
-            ImGui.StyleColorsDark();
+            SetupImGuiCatppuccinMochaStyle();
 
             ImGuiStylePtr style = ImGui.GetStyle();
 
@@ -334,7 +329,6 @@ namespace ReferenceCS
             // Rendering ImGUI from https://github.com/NogginBops/ImGui.NET_OpenTK_Sample/blob/opentk4.0/Dear%20ImGui%20Sample/Window.cs 60 - 80
             ImguiImplOpenGL3.NewFrame();
             ImguiImplOpenTK4.NewFrame();
-            SetupImGuiCatppuccinMochaStyle();
             ImGui.NewFrame();
 
             ImGui.DockSpaceOverViewport(0, ImGui.GetMainViewport(), ImGuiDockNodeFlags.PassthruCentralNode);
@@ -357,21 +351,24 @@ namespace ReferenceCS
                 {
                     var padding = ImGui.GetStyle().WindowPadding;
                     var img = hf.GetImage(PalletePath);
-                    var pos = (ImGui.GetWindowSize().X - img.width - ImGui.GetFrameHeight()) / 2;
 
-                    ImGui.SetCursorPosX(pos);
-                    ImGui.Image(img.textureID, new Vector2(img.width, img.height));
+                    // fixes null reference exception
+                    if (img != null){
+                        var pos = (ImGui.GetWindowSize().X - img.width - ImGui.GetFrameHeight()) / 2;
 
-                    int cnt = 1;
-                    foreach (var p in curPallete)
-                    {
-                        ImGui.SetCursorPosX(pos + (float)img.width + padding.Y);
-                        ImGui.SetCursorPosY((cnt * ImGui.GetFrameHeight()) + padding.Y);
-                        ImGui.ColorButton(p.Hex, new Vector4(p.R / 255f, p.G / 255f, p.B / 255f, 1));
-                        cnt++;
+                        ImGui.SetCursorPosX(pos);
+                        ImGui.Image(img.textureID, new Vector2(img.width, img.height));
+
+                        int cnt = 1;
+                        foreach (var p in curPallete)
+                        {
+                            ImGui.SetCursorPosX(pos + (float)img.width + padding.Y);
+                            ImGui.SetCursorPosY((cnt * ImGui.GetFrameHeight()) + padding.Y);
+                            ImGui.ColorButton(p.Hex, new Vector4(p.R / 255f, p.G / 255f, p.B / 255f, 1));
+                            cnt++;
+                        }
                     }
                 }
-                
             }
             if (CurView == 2){
 
@@ -667,11 +664,12 @@ namespace ReferenceCS
 
             hf.SaveCanvasFile(CurCanvas, CurCanvasName);
         }
-        public async Task BaseUI(ImGuiWindowFlags flags)
+        public void BaseUI(ImGuiWindowFlags flags)
         {
             ImGui.ShowDemoWindow();
             ImGui.Begin("SideBar", flags);
-
+            
+            if (ImGui.Selectable("Settings")){ ImGui.OpenPopup("Settings");};
             if (ImGui.Selectable("Create")){ ImGui.OpenPopup("CreatePopUp");};
             if (ImGui.Selectable("All"))
             {
@@ -781,6 +779,23 @@ namespace ReferenceCS
                 openImgURLPopup = false;
             }
 
+            if (ImGui.BeginPopupModal("Settings", ImGuiWindowFlags.AlwaysAutoResize))
+            {
+                if (ImGui.Button("Choose Folder For Workspace...")){
+                    result = Dialog.FolderPicker();
+                }
+
+                WorkspaceDir = result?.Path ?? WorkspaceDir;
+                ImGui.Text($"Current Workspace: {WorkspaceDir}");
+
+                if (ImGui.Button("Close"))
+                {
+                    ImGui.CloseCurrentPopup();
+                }
+
+                ImGui.EndPopup();
+            }
+
             if (ImGui.BeginPopupModal("Create New Canvas", ImGuiWindowFlags.AlwaysAutoResize))
             {
                 ImGui.SeparatorText("Canvas Name");
@@ -833,7 +848,8 @@ namespace ReferenceCS
                     {
                         try
                         {
-                            File.Copy(path, Path.Combine(WorkspaceDir, Path.GetFileName(path)));     
+                            File.Copy(path, Path.Combine(WorkspaceDir, Path.GetFileName(path)));   
+                            needsImageRefresh = true;
                         }
                         catch (Exception ex)
                         {
@@ -855,7 +871,7 @@ namespace ReferenceCS
             if (ImGui.BeginPopupModal("Import Image From URL", ImGuiWindowFlags.AlwaysAutoResize))
             {
                 ImGui.SeparatorText("URL");
-                ImGui.InputTextWithHint("##url", "ex. www.website.com/image.png", ref url, 256);
+                ImGui.InputTextWithHint("##url", "ex. www.website.com/image.png", ref url, 1028);
 
                 string name = url.Trim();
 

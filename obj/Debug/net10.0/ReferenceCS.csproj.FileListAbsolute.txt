@@ -50,3 +50,4 @@
 /home/sh/Documents/Coding/ReferenceCS/bin/Debug/net10.0/runtimes/win-x86/native/nfd.exp
 /home/sh/Documents/Coding/ReferenceCS/bin/Debug/net10.0/runtimes/win-x86/native/nfd.lib
 /home/sh/Documents/Coding/ReferenceCS/bin/Debug/net10.0/runtimes/win-x86/native/nfd.pdb
+/home/sh/Documents/Coding/ReferenceCS/obj/Debug/net10.0/ReferenceCS.sourcelink.json

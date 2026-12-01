@@ -21,7 +21,7 @@ namespace ReferenceCS
             });
 
 
-            using (Game game = new Game(800, 600, "LearnOpenTK"))
+            using (Game game = new Game(800, 600, "ReferenceCS"))
             {
                 game.VSync = VSyncMode.On;
                 game.Run();
