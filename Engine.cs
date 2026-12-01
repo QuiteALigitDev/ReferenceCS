@@ -99,7 +99,7 @@ namespace ReferenceCS
                 Directory.CreateDirectory(WorkspaceDir);
                 string dest = Path.Combine(WorkspaceDir, fileName);
 
-                await using (var fs = new FileStream(dest, FileMode.Create, FileAccess.Write))
+                await using (var fs = new FileStream(dest, FileMode.CreateNew, FileAccess.Write))
                 {
                     await response.Content.CopyToAsync(fs);
                 }
@@ -511,12 +511,12 @@ namespace ReferenceCS
                     dragID = hoveredID;
                 }
 
-                if (!ImGui.IsMouseDown(ImGuiMouseButton.Left))
+                if (mouseInViewport && !ImGui.IsMouseDown(ImGuiMouseButton.Left))
                     dragID = -1;
                 else if (dragID >= 0 && dragID < CurCanvas.Count)
                     CurCanvas[dragID].pos += mouseDelta;
 
-                if(ImGui.IsMouseDown(ImGuiMouseButton.Right))
+                if(mouseInViewport && ImGui.IsMouseDown(ImGuiMouseButton.Right))
                 {
                     foreach (var item in CurCanvas)
                     {
@@ -525,7 +525,7 @@ namespace ReferenceCS
                 }  
                 
 
-                if (hoveredID > -1 && io.MouseWheel != 0f && ImGui.IsKeyDown(ImGuiKey.LeftShift))
+                if (mouseInViewport && hoveredID > -1 && io.MouseWheel != 0f && ImGui.IsKeyDown(ImGuiKey.LeftShift))
                 {
                     var item = CurCanvas[hoveredID];
                     float oldScale = item.scale;
@@ -536,7 +536,7 @@ namespace ReferenceCS
                     item.scale = newScale;
                 } 
 
-                if (io.MouseWheel != 0f && !ImGui.IsKeyDown(ImGuiKey.LeftShift))
+                if (mouseInViewport && io.MouseWheel != 0f && !ImGui.IsKeyDown(ImGuiKey.LeftShift))
                 {
                     float ratio = 1f + io.MouseWheel * 0.1f;
 
@@ -556,12 +556,12 @@ namespace ReferenceCS
                     }
                 } 
 
-                if (ImGui.IsMouseClicked(ImGuiMouseButton.Left))
+                if (mouseInViewport && ImGui.IsMouseClicked(ImGuiMouseButton.Left))
                 {
                     FocusedId = hoveredID;
                 }
 
-                if (!io.WantTextInput && FocusedId >= 0 && FocusedId < CurCanvas.Count && ImGui.IsKeyPressed(ImGuiKey.Delete, false))
+                if (mouseInViewport && !io.WantTextInput && FocusedId >= 0 && FocusedId < CurCanvas.Count && ImGui.IsKeyPressed(ImGuiKey.Delete, false))
                 {
                     toDel.Add(CurCanvas[FocusedId]);
                 }
@@ -666,7 +666,6 @@ namespace ReferenceCS
         }
         public void BaseUI(ImGuiWindowFlags flags)
         {
-            ImGui.ShowDemoWindow();
             ImGui.Begin("SideBar", flags);
             
             if (ImGui.Selectable("Settings")){ ImGui.OpenPopup("Settings");};
@@ -719,10 +718,10 @@ namespace ReferenceCS
                             string path = System.Text.Encoding.UTF8.GetString(
                                 new ReadOnlySpan<byte>((void*)payload.Data, payload.DataSize));
 
-                            var dropped = hf.GetImage(path);   // cache hit, so it's instant
+                            var dropped = hf.GetImage(path);  
                             if (dropped != null)
                             {
-                                hf.OpenCanvas(cnvas);          // make sure the canvas we dropped on is the open one
+                                hf.OpenCanvas(cnvas);      
                                 CurCanvas.Add(new CanvasItem(new Vector2(20, 20), dropped));
                             }
                         }
@@ -730,7 +729,6 @@ namespace ReferenceCS
                     ImGui.EndDragDropTarget();
                 }
 
-                // right-click a canvas name to delete it
                 if (ImGui.BeginPopupContextItem($"##ctx{cnvas}"))
                 {
                     if (ImGui.Selectable("Delete"))
@@ -929,63 +927,6 @@ namespace ReferenceCS
 
 
             ImGui.End();
-        }
-
-        public void AlignIMGUI(float width, float alignment)
-        {
-            float avail = ImGui.GetContentRegionAvail().X;
-            float off = (avail - width) * alignment;
-            if (off > 0.0f){ ImGui.SetCursorPosX(ImGui.GetCursorPosX() + off); }
-        
-        }
-
-        public readonly static DebugProc DebugProcCallback = Window_DebugProc;
-        private static void Window_DebugProc(DebugSource source, DebugType type, int id, DebugSeverity severity, int length, IntPtr messagePtr, IntPtr userParam)
-        {
-            string message = Marshal.PtrToStringAnsi(messagePtr, length);
-
-            bool showMessage = true;
-
-            switch (source)
-            {
-                case DebugSource.DebugSourceApplication:
-                    showMessage = false;
-                    break;
-                case DebugSource.DontCare:
-                case DebugSource.DebugSourceApi:
-                case DebugSource.DebugSourceWindowSystem:
-                case DebugSource.DebugSourceShaderCompiler:
-                case DebugSource.DebugSourceThirdParty:
-                case DebugSource.DebugSourceOther:
-                default:
-                    showMessage = true;
-                    break;
-            }
-
-            if (showMessage)
-            {
-                switch (severity)
-                {
-                    case DebugSeverity.DontCare:
-                        Console.WriteLine($"[DontCare] [{source}] {message}");
-                        break;
-                    case DebugSeverity.DebugSeverityNotification:
-                        //Logger?.LogDebug($"[{source}] {message}");
-                        break;
-                    case DebugSeverity.DebugSeverityHigh:
-                        Console.Error.WriteLine($"Error: [{source}] {message}");
-                        break;
-                    case DebugSeverity.DebugSeverityMedium:
-                        Console.WriteLine($"Warning: [{source}] {message}");
-                        break;
-                    case DebugSeverity.DebugSeverityLow:
-                        Console.WriteLine($"Info: [{source}] {message}");
-                        break;
-                    default:
-                        Console.WriteLine($"[default] [{source}] {message}");
-                        break;
-                }
-            }
         }
     }
 }

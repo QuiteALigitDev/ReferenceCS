@@ -12,8 +12,8 @@ void main()
 
     if (border > 0.0)
     {
-        vec2 sizePx = uSize * 2.0;                        // full on-screen size
-        vec2 d = min(texCoord, 1.0 - texCoord) * sizePx;  // pixel distance to nearest edge, per axis
+        vec2 sizePx = uSize;                       
+        vec2 d = min(texCoord, 1.0 - texCoord) * sizePx; 
         if (min(d.x, d.y) < border)
         {
             outputColor = vec4(0.2235,0.4431,0.3921, 0.8);
