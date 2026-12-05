@@ -236,8 +236,19 @@ namespace ReferenceCS
         static readonly SemaphoreSlim gate = new(4);  
         static readonly HashSet<string> seen = new();      
 
+        // HelperFunctions.cs
+        public static string UniquePath(string dir, string fileName)
+        {
+            string name = Path.GetFileNameWithoutExtension(fileName), ext = Path.GetExtension(fileName);
+            string p = Path.Combine(dir, fileName);
+            for (int i = 1; File.Exists(p); i++) p = Path.Combine(dir, $"{name} ({i}){ext}");
+            return p;
+        }
+        static readonly HashSet<string> Exts = [".png", ".jpg", ".jpeg", ".bmp", ".gif", ".tga", ".webp"];
+
         public static void QueueImage(string path)
         {
+            if (!Exts.Contains(Path.GetExtension(path).ToLowerInvariant())) return;
             if (Game.imageCache.ContainsKey(path) || !seen.Add(path)) return;
 
             _ = Task.Run(async () =>
@@ -346,6 +357,20 @@ namespace ReferenceCS
             {
                 Console.WriteLine($"Full-res load failed {d.path}, {ex}");
             }
+        }
+
+        public void SetWorkspace(string dir)
+        {
+            SaveCanvasFile(Game.CurCanvas, Game.CurCanvasName);        
+            foreach (var d in Game.imageCache.Values) {
+                GL.DeleteTexture(d.textureID);
+                if (d.fullTextureID != 0 && d.fullTextureID != d.textureID) GL.DeleteTexture(d.fullTextureID);
+            }
+            Game.imageCache.Clear(); seen.Clear();
+            Game.CurCanvas = new(); Game.CurCanvasName = null; Game.FocusedId = -1;
+            if (Game.CurView == 2) Game.CurView = 0;
+            Game.WorkspaceDir = dir; Game.SaveSettings();
+            RefreshCanvases(); syncCache();
         }
         public void RefreshCanvases()
         {

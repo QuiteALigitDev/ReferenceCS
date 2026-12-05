@@ -18,9 +18,8 @@
   </ItemGroup>
 
   <ItemGroup>
-  <None Update="Test Canvas">
-    <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-  </None>
+    <None Update="*.vert;*.frag"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></None>
+    <None Update="fonts/**"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></None>
   </ItemGroup>
 
 </Project>

@@ -8,6 +8,7 @@ using System.Runtime.InteropServices;
 using FileSignatures;
 using System.Numerics;
 using NativeFileDialogSharp;
+using System.Text.Json;
 using System.IO.Pipelines;
 using System.IO;
 using System.Net;
@@ -26,7 +27,22 @@ namespace ReferenceCS
         int quadVAO, quadVBO;
 
         public static int CurView = 0;
-        public static string WorkspaceDir = "/home/sh/Photos/Drawings/ReferencePhotos";
+        // Engine.cs
+        public static string WorkspaceDir = DefaultWorkspace();
+        static string DefaultWorkspace()
+        {
+            var pics = Environment.GetFolderPath(Environment.SpecialFolder.MyPictures);
+            if (string.IsNullOrEmpty(pics)) pics = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            return Path.Combine(pics, "ReferenceCS");
+        }
+        record Settings(string? WorkspaceDir);
+        static string SettingsPath => Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ReferenceCS", "settings.json");
+        static void LoadSettings() { try { if (File.Exists(SettingsPath))
+            WorkspaceDir = JsonSerializer.Deserialize<Settings>(File.ReadAllText(SettingsPath))?.WorkspaceDir ?? WorkspaceDir; }
+            catch (Exception ex) { Console.WriteLine(ex); } }
+        public static void SaveSettings() { Directory.CreateDirectory(Path.GetDirectoryName(SettingsPath)!);
+            File.WriteAllText(SettingsPath, JsonSerializer.Serialize(new Settings(WorkspaceDir))); }
         public static string CanvasDir => Path.Combine(WorkspaceDir, "Canvases");
 
         public static Vector2 viewportSize;
@@ -82,27 +98,15 @@ namespace ReferenceCS
                 string fileName = Uri.UnescapeDataString(Path.GetFileName(uri.AbsolutePath));
                 fileName = string.Concat(fileName.Split(Path.GetInvalidFileNameChars()));
 
-                // No extension? Guess one from the content type
-                if (string.IsNullOrEmpty(Path.GetExtension(fileName)))
-                {
-                    string ext = response.Content.Headers.ContentType?.MediaType switch
-                    {
-                        "image/png" => ".png",
-                        "image/jpeg" => ".jpg",
-                        "image/gif" => ".gif",
-                        "image/bmp" => ".bmp",
-                        _ => ""
-                    };
-                    fileName = (fileName == "" ? "download" : fileName) + ext;
-                }
-
-                Directory.CreateDirectory(WorkspaceDir);
-                string dest = Path.Combine(WorkspaceDir, fileName);
-
-                await using (var fs = new FileStream(dest, FileMode.CreateNew, FileAccess.Write))
-                {
+               if (response.Content.Headers.ContentType?.MediaType?.StartsWith("image/") != true)
+                    throw new InvalidDataException("That URL didn't return an image");   // some CDNs send octet-stream; relax if needed
+                if (response.Content.Headers.ContentLength > 50_000_000)
+                    throw new InvalidDataException("Image is over 50 MB");
+                string dest = helperFunc.UniquePath(WorkspaceDir, fileName);
+                string tmp = dest + ".part";                     // ".part" isn't in Exts, so the loader ignores it
+                await using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write))
                     await response.Content.CopyToAsync(fs);
-                }
+                File.Move(tmp, dest);
 
                 downloadStatus = $"Saved {fileName}";
                 needsImageRefresh = true;
@@ -123,14 +127,18 @@ namespace ReferenceCS
             base.OnUpdateFrame(e);
         }
 
+        static string Asset(string rel) => Path.Combine(AppContext.BaseDirectory, rel);
+
         // This function runs once when the winodw opens.
         // Init Code Should Go Here!
         protected override void OnLoad()
         {
             base.OnLoad();
 
+            LoadSettings();
+
             // Background Color when we run GL.Clear() in OnRenderFrame.
-            GL.ClearColor(0.1059f, 0.1059f, 0.1059f, 0.0f);
+            GL.ClearColor(0.1059f, 0.1059f, 0.1059f, 1.0f);
 
             //Frame Buffer Code from https://www.opengl-tutorial.org/intermediate-tutorials/tutorial-14-render-to-texture/
             // Set up Frame Buffer
@@ -183,7 +191,7 @@ namespace ReferenceCS
             GL.EnableVertexAttribArray(0);
             GL.BindVertexArray(0);
 
-            screenShader = new Shader("screen.vert", "screen.frag");
+            screenShader = new Shader(Asset("screen.vert"), Asset("screen.frag"));
 
             GL.Enable(EnableCap.DepthTest);
 
@@ -207,8 +215,8 @@ namespace ReferenceCS
                 ushort[] iconRanges = [0xEA60, 0xEC84, 0xF000, 0xF2FF, 0];
                 var _iconRangeHandle = GCHandle.Alloc(iconRanges, GCHandleType.Pinned);
                 nint rangePtr = _iconRangeHandle.AddrOfPinnedObject();   //icons_ranges[] = { 0xea60, 0xec84, 0 };
-                io.Fonts.AddFontFromFileTTF("fonts/0xProtoNerdFont-Regular.ttf", 25.0f, cfg);
-                io.Fonts.AddFontFromFileTTF("fonts/0xProtoNerdFont-Regular.ttf", 25.0f, glyphCfg, rangePtr);
+                io.Fonts.AddFontFromFileTTF(Asset("fonts/0xProtoNerdFont-Regular.ttf"), 25.0f, cfg);
+                io.Fonts.AddFontFromFileTTF(Asset("fonts/0xProtoNerdFont-Regular.ttf"), 25.0f, glyphCfg, rangePtr);
 
                 cfg.Destroy();
             }
@@ -220,6 +228,7 @@ namespace ReferenceCS
             ImguiImplOpenTK4.Init(this);
             ImguiImplOpenGL3.Init();
 
+            LoadSettings();
             hf.RefreshCanvases();
         }
 
@@ -341,8 +350,11 @@ namespace ReferenceCS
             ImGui.Begin("Viewport", flags);
 
             viewportSize = ImGui.GetContentRegionAvail();
-            
             var io = ImGui.GetIO();
+            int w = Math.Max(1, (int)(viewportSize.X * io.DisplayFramebufferScale.X));   // may be (1,1) with your backend tweaks
+            int h = Math.Max(1, (int)(viewportSize.Y * io.DisplayFramebufferScale.Y));
+            if (w != fboW || h != fboH) ResizeFbo(w, h);
+        
             
             if (CurView == 3)
             {
@@ -383,10 +395,10 @@ namespace ReferenceCS
                                 && ImGui.IsWindowHovered();
 
                 fboMouse = new System.Numerics.Vector2(
-                    local.X / imgSize.X * FramebufferSize.X,
-                    local.Y / imgSize.Y * FramebufferSize.Y);
+                    local.X / imgSize.X * fboW,
+                    local.Y / imgSize.Y * fboH);
 
-                fboMouseGL = new System.Numerics.Vector2(fboMouse.X, FramebufferSize.Y - fboMouse.Y);
+                fboMouseGL = new System.Numerics.Vector2(fboMouse.X, fboH - fboMouse.Y);
             }
             else if (CurView == 1)
             {
@@ -474,8 +486,11 @@ namespace ReferenceCS
 
 
             GL.BindFramebuffer(FramebufferTarget.Framebuffer, FBO);
-            GL.Viewport(0, 0, FramebufferSize.X, FramebufferSize.Y);
-            GL.Enable(EnableCap.DepthTest);
+            GL.Viewport(0, 0, fboW, fboH);
+            GL.Disable(EnableCap.DepthTest);
+            GL.Enable(EnableCap.Blend);
+            GL.BlendFuncSeparate(BlendingFactorSrc.SrcAlpha, BlendingFactorDest.OneMinusSrcAlpha,
+                                BlendingFactorSrc.One,      BlendingFactorDest.OneMinusSrcAlpha);
             // Clears the screen and set the base color to be the one set in OnLoad().
             GL.Clear(ClearBufferMask.ColorBufferBit | ClearBufferMask.DepthBufferBit); 
 
@@ -511,7 +526,7 @@ namespace ReferenceCS
                     dragID = hoveredID;
                 }
 
-                if (mouseInViewport && !ImGui.IsMouseDown(ImGuiMouseButton.Left))
+                if (!ImGui.IsMouseDown(ImGuiMouseButton.Left))
                     dragID = -1;
                 else if (dragID >= 0 && dragID < CurCanvas.Count)
                     CurCanvas[dragID].pos += mouseDelta;
@@ -558,7 +573,8 @@ namespace ReferenceCS
 
                 if (mouseInViewport && ImGui.IsMouseClicked(ImGuiMouseButton.Left))
                 {
-                    FocusedId = hoveredID;
+                    if (hoveredID >= 0) { var it = CurCanvas[hoveredID]; CurCanvas.RemoveAt(hoveredID); CurCanvas.Add(it); hoveredID = CurCanvas.Count - 1; }
+                    FocusedId = dragID = hoveredID;
                 }
 
                 if (mouseInViewport && !io.WantTextInput && FocusedId >= 0 && FocusedId < CurCanvas.Count && ImGui.IsKeyPressed(ImGuiKey.Delete, false))
@@ -569,11 +585,11 @@ namespace ReferenceCS
 
                 shader?.Use();
                 GL.ActiveTexture(TextureUnit.Texture0);
-                shader?.SetVec2("uView", new OpenTK.Mathematics.Vector2(FramebufferSize.X, FramebufferSize.Y));
+                shader?.SetVec2("uView", new OpenTK.Mathematics.Vector2(fboW, fboH));
 
 
-                foreach (var item in CurCanvas){
-
+                foreach (var item in CurCanvas)
+                {
                     if (item.scale > 1f) hf.EnsureFullTexture(item.data);
                     int tex = item.scale > 1f ? item.data.fullTextureID : item.data.textureID;
 
@@ -606,7 +622,7 @@ namespace ReferenceCS
 
             GL.BindFramebuffer(FramebufferTarget.Framebuffer, 0);
             GL.Viewport(0, 0, FramebufferSize.X, FramebufferSize.Y);
-            GL.Disable(EnableCap.DepthTest);
+            GL.Disable(EnableCap.Blend);
             GL.Clear(ClearBufferMask.ColorBufferBit);
 
             screenShader?.Use();
@@ -651,6 +667,15 @@ namespace ReferenceCS
                                     FramebufferSize.X, FramebufferSize.Y);
             }
             GL.Viewport(0, 0, FramebufferSize.X, FramebufferSize.Y);
+        }
+        int fboW = 1, fboH = 1;
+        void ResizeFbo(int w, int h)
+        {
+            fboW = w; fboH = h;
+            GL.BindTexture(TextureTarget.Texture2D, renderedTexture);
+            GL.TexImage2D(TextureTarget.Texture2D, 0, PixelInternalFormat.Rgba8, w, h, 0, PixelFormat.Rgba, PixelType.UnsignedByte, IntPtr.Zero);
+            GL.BindRenderbuffer(RenderbufferTarget.Renderbuffer, depthrenderbuffer);   // drop if you remove depth
+            GL.RenderbufferStorage(RenderbufferTarget.Renderbuffer, RenderbufferStorage.DepthComponent24, w, h);
         }
 
         protected override void OnUnload()
@@ -780,11 +805,10 @@ namespace ReferenceCS
             if (ImGui.BeginPopupModal("Settings", ImGuiWindowFlags.AlwaysAutoResize))
             {
                 if (ImGui.Button("Choose Folder For Workspace...")){
-                    result = Dialog.FolderPicker();
+                    var r = Dialog.FolderPicker(WorkspaceDir);
+                    if (r.IsOk) hf.SetWorkspace(r.Path);
                 }
-
-                WorkspaceDir = result?.Path ?? WorkspaceDir;
-                ImGui.Text($"Current Workspace: {WorkspaceDir}");
+                ImGui.TextWrapped($"Current Workspace: {WorkspaceDir}");
 
                 if (ImGui.Button("Close"))
                 {
@@ -846,7 +870,7 @@ namespace ReferenceCS
                     {
                         try
                         {
-                            File.Copy(path, Path.Combine(WorkspaceDir, Path.GetFileName(path)));   
+                            File.Copy(path, helperFunc.UniquePath(WorkspaceDir, Path.GetFileName(path)));   
                             needsImageRefresh = true;
                         }
                         catch (Exception ex)
@@ -929,4 +953,6 @@ namespace ReferenceCS
             ImGui.End();
         }
     }
+
+    
 }
